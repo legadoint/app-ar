@@ -2,7 +2,7 @@ name: Gerar APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, visualizador]
     paths:
       - "android/**"
       - ".github/workflows/build.yml"
@@ -26,6 +26,9 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Testar o leitor de modelos
+        run: gradle -p android testDebugUnitTest --no-daemon
+
       - name: Compilar
         run: gradle -p android assembleDebug --no-daemon --stacktrace
 
@@ -38,6 +41,7 @@ jobs:
           path: xadrez-no-chao.apk
 
       - name: Publicar na página de versões
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

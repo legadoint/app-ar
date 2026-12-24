@@ -46,6 +46,10 @@ android {
 
     // A pasta web/ do repositório vai junto no APK como cópia de segurança.
     sourceSets["main"].assets.srcDir(file("build/generated/webassets"))
+
+    testOptions {
+        unitTests.all { it.testLogging { showStandardStreams = true } }
+    }
 }
 
 val copyWeb = tasks.register<Copy>("copyWeb") {
@@ -61,5 +65,7 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("androidx.activity:activity-ktx:1.9.1")
     implementation("androidx.core:core-ktx:1.13.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation("androidx.webkit:webkit:1.11.0")
 }
