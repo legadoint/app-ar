@@ -14,7 +14,7 @@ class GltfTest {
     }
 
     @Test fun modelos() {
-        for (n in listOf("CesiumMan.glb", "Fox.glb", "BoxAnimated.glb", "DamagedHelmet.glb")) {
+        for (n in listOf("CesiumMan.glb", "Fox.glb", "FoxQuant.glb", "BoxAnimated.glb", "DamagedHelmet.glb")) {
             val t0 = System.nanoTime()
             val g = load(n)
             val ms = (System.nanoTime() - t0) / 1e6

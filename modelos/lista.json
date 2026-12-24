@@ -1,0 +1,22 @@
+{
+  "modelos": [
+    {
+      "arquivo": "raposa.glb",
+      "nome": "Raposa (3 animações)",
+      "mb": 0.2,
+      "credito": "Fox: modelo de PixelMannen (CC0), animação de @tomkranis (CC BY 4.0)"
+    },
+    {
+      "arquivo": "boneco-andando.glb",
+      "nome": "Boneco andando",
+      "mb": 0.4,
+      "credito": "Cesium Man, Cesium (CC BY 4.0)"
+    },
+    {
+      "arquivo": "capacete.glb",
+      "nome": "Capacete de ficção científica",
+      "mb": 3.8,
+      "credito": "Damaged Helmet, theblueflame (CC BY 4.0)"
+    }
+  ]
+}

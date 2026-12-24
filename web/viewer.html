@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Modelos 3D</title>
+<style>
+:root{--ink:#fff7ea;--acc:#ff5a4e;--glass:rgba(20,14,10,.72);--line:rgba(255,247,234,.18)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--ink);font:16px/1.45 system-ui,Roboto,sans-serif;user-select:none;-webkit-user-select:none}
+body.preview{background:#2a1c12}
+button{font:inherit;color:inherit;cursor:pointer}
+[hidden]{display:none!important}
+#touch{position:fixed;inset:0;touch-action:none}
+.topbar{position:fixed;left:0;right:0;top:0;padding:max(10px,env(safe-area-inset-top)) 12px 10px;display:flex;gap:8px;align-items:flex-start}
+.pill{background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:8px 12px}
+#info{flex:1}
+#title{font-weight:700;font-size:17px;line-height:1.25}
+#sub{font-size:13px;color:#e8d8c2}
+.icon{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:var(--glass);border:1px solid var(--line);flex:none}
+.icon svg{width:22px;height:22px}
+#hint{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);width:min(320px,86vw);text-align:center;font-weight:500;pointer-events:none}
+.bottom{position:fixed;left:0;right:0;bottom:0;padding:10px 12px max(12px,env(safe-area-inset-bottom));display:grid;gap:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.chip{min-height:44px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--glass);font-weight:500;font-size:15px}
+.chip.hot{background:#f3ece0;color:#2a1c12;border-color:transparent}
+.big{min-height:56px;border:0;border-radius:28px;background:var(--acc);color:#fff;font-weight:700;font-size:18px}
+.sizer{display:flex;align-items:center;gap:4px;background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:0 4px}
+.sizer button{width:40px;height:44px;border:0;background:none;font-size:22px;font-weight:700}
+.sizer span{font-size:14px;min-width:60px;text-align:center}
+#toast{position:fixed;left:50%;bottom:calc(170px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(420px,92vw);background:#fff7ea;color:#2a1c12;border-radius:14px;padding:10px 14px;font-size:15px;pointer-events:none}
+.sheet{position:fixed;inset:0;background:rgba(10,6,3,.55);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.panel{width:min(520px,100%);max-height:80vh;overflow:auto;background:#fff7ea;color:#2a1c12;border-radius:22px 22px 0 0;padding:20px 20px max(20px,env(safe-area-inset-bottom))}
+.panel h2{margin:0 0 12px;font-size:24px;line-height:1.1}
+.panel li{margin:0 0 6px}
+.panel ul{padding-left:20px}
+.item{display:block;width:100%;text-align:left;border:0;border-radius:14px;background:#efe0c8;padding:12px 14px;margin:0 0 8px;min-height:56px}
+.item b{display:block;font-size:17px}
+.item span{font-size:13px;color:#6b5440}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.btn{min-height:46px;padding:0 18px;border-radius:14px;border:0;background:#2a1c12;color:#fff7ea;font-weight:700}
+.btn.alt{background:#e9dac2;color:#2a1c12}
+.small{font-size:13px;color:#6b5440}
+</style>
+</head>
+<body>
+<div id="touch"></div>
+<div class="topbar">
+  <div class="pill" id="info" aria-live="polite"><div id="title">Nenhum modelo aberto</div><div id="sub">Toque em Modelos para escolher um</div></div>
+  <button class="icon" id="bHelp" aria-label="Ajuda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg></button>
+</div>
+<div class="pill" id="hint">Aponte para a folha com os códigos no chão.</div>
+<div class="bottom">
+  <div class="row">
+    <button class="chip hot" id="bPlace" hidden>Colocar aqui</button>
+    <button class="chip" id="bAnim" hidden>Animação</button>
+    <div class="sizer"><button id="sMinus" aria-label="Diminuir">−</button><span id="sizeQ">40 cm</span><button id="sPlus" aria-label="Aumentar">+</button></div>
+    <button class="chip" id="bReset">Recolocar</button>
+  </div>
+  <div class="row">
+    <button class="big" id="bList" style="flex:1">Modelos</button>
+    <button class="chip" id="bPick">Abrir do celular</button>
+    <button class="chip" id="bHome">Início</button>
+  </div>
+</div>
+<div id="toast" role="status" hidden></div>
+
+<section class="sheet" id="list" hidden>
+  <div class="panel">
+    <h2>Modelos</h2>
+    <div id="items"><p class="small">Carregando a lista…</p></div>
+    <div class="actions"><button class="btn alt" data-close>Fechar</button></div>
+  </div>
+</section>
+<section class="sheet" id="help" hidden>
+  <div class="panel">
+    <h2>Como usar</h2>
+    <ul>
+      <li>Deite a folha com os códigos no chão e aponte o celular para ela. O modelo aparece em cima.</li>
+      <li>Arraste com um dedo para mover o modelo pelo chão.</li>
+      <li>Use dois dedos para girar e para mudar o tamanho, abrindo ou fechando.</li>
+      <li><b>Recolocar</b> volta o modelo para o meio da folha.</li>
+      <li><b>Abrir do celular</b> abre um arquivo .glb salvo no celular.</li>
+      <li>Para um modelo aparecer na lista, mande o arquivo para o Claude, que ele põe na pasta de modelos.</li>
+    </ul>
+    <div class="actions"><button class="btn" data-close>Entendi</button></div>
+  </div>
+</section>
+
+<script src="viewer.js"></script>
+</body>
+</html>

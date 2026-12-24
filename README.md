@@ -8,6 +8,15 @@ Não usa ARCore, então funciona em celulares sem suporte a ele (como o Galaxy A
 
 Para o tabuleiro ficar firme no chão, imprima `folha/folha-xadrez-no-chao.pdf` (A4, tamanho real) e deite no chão. O app reconhece os seis códigos e prende o tabuleiro em cima da folha, com as brancas do lado de baixo dela. Quando a folha sai da tela, ele continua seguindo o piso perto dela.
 
+## Visualizador de modelos 3D
+
+Na tela inicial, **Ver modelos 3D** mostra um modelo em cima da folha. Um dedo arrasta, dois dedos giram e mudam o tamanho.
+
+- **Lista de modelos:** vem de `modelos/lista.json`. Para pôr um modelo novo, coloque o `.glb` em `modelos/` e uma linha na lista. Não precisa reinstalar o app.
+- **Do celular:** o botão Abrir do celular abre um `.glb` salvo no aparelho.
+- **Formatos:** `.glb` (glTF 2.0), com textura de cor, esqueleto e animações. Modelos com compressão Draco ou meshopt, ou em FBX e OBJ, passam antes por `tools/preparar-modelo.sh`.
+- **Limites que vão bem no A17:** arquivo de até uns 30 MB, até 150 mil triângulos, texturas até 2048 px (maiores são reduzidas). Com animação de esqueleto, até uns 50 mil vértices fica suave.
+
 ## Como está dividido
 
 - `android/`: o app instalado. Cuida da câmera, do rastreamento do piso (OpenCV + giroscópio), do desenho 3D, do microfone e da voz que fala as jogadas. Muda pouco.

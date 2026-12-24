@@ -20,6 +20,24 @@ import kotlin.math.sin
 class BoardRenderer(private val act: MainActivity, private val tracker: Tracker) : GLSurfaceView.Renderer {
 
     @Volatile var sizeM = 1f
+
+    /* ---------- modo visualizador de modelos ---------- */
+    @Volatile var mode = "chess"            // "chess" | "model"
+    @Volatile var modelSize = 0.4f          // maior medida do modelo, em metros
+    private lateinit var texProg: Program
+    private var modelView: ModelView? = null
+    private var modelData: Gltf? = null
+    private var modelName = ""
+    @Volatile private var pendingModel: Pair<Gltf, String>? = null
+    @Volatile private var pendingAnim: Int? = null
+    private val gestures = ConcurrentLinkedQueue<FloatArray>()
+    private var dragP0: DoubleArray? = null
+    private var dragO0 = doubleArrayOf(0.0, 0.0)
+
+    fun postModel(g: Gltf, name: String) { pendingModel = Pair(g, name) }
+    fun setAnim(i: Int) { pendingAnim = i }
+    /** kind 0 = começar a arrastar, 1 = arrastando, 2 = pinça (a = fator de tamanho, b = giro em radianos). */
+    fun queueGesture(kind: Int, a: Float, b: Float) { gestures.add(floatArrayOf(kind.toFloat(), a, b)) }
     private val taps = ConcurrentLinkedQueue<FloatArray>()
 
     private val lock = Any()
@@ -157,6 +175,9 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
         bg = Background()
         lit = Program(LIT_VS, LIT_FS)
         flat = Program(FLAT_VS, FLAT_FS)
+        texProg = Program(TEX_VS, TEX_FS)
+        modelView = null
+        modelData?.let { d -> if (pendingModel == null) pendingModel = Pair(d, modelName) }
         cube = MeshBuilder().box(1f, 1f, 1f, floatArrayOf(0f, 0f, 0f)).build()
         quad = MeshBuilder().quad().build()
         disc = MeshBuilder().ring(0f).build()
@@ -219,6 +240,19 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
+        applyModel()
+        if (mode == "model") {
+            if (placed) {
+                handleGestures()
+                drawModel()
+            } else {
+                gestures.clear()
+                if (reticle) { setBoard(rx, ry, rpsi, false); drawReticle() }
+            }
+            taps.clear()
+            return
+        }
+        gestures.clear()
         if (placed && adjusting) handleCorners() else cornerMoves.clear()
         if (placed) {
             setBoard(ox, oy, psi, true)
@@ -231,6 +265,78 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
             taps.clear()
             if (reticle) { setBoard(rx, ry, rpsi, false); drawReticle() }
         }
+    }
+
+    private fun applyModel() {
+        pendingModel?.let { (g, name) ->
+            pendingModel = null
+            modelView?.release()
+            modelView = null
+            try {
+                val mv = ModelView(g, name)
+                mv.upload()
+                modelView = mv; modelData = g; modelName = name
+                val anims = JSONArray(); for (a in g.animations) anims.put(a.name)
+                act.sendJs(JSONObject().put("type", "model").put("state", "ready").put("name", name)
+                    .put("tris", g.triangles).put("verts", g.vertices).put("anims", anims).put("anim", mv.anim))
+            } catch (e: Throwable) {
+                act.sendJs(JSONObject().put("type", "model").put("state", "error").put("text", "Não consegui mostrar o modelo: " + (e.message ?: e.javaClass.simpleName)))
+            }
+        }
+        pendingAnim?.let { a ->
+            pendingAnim = null
+            val mv = modelView ?: return@let
+            if (a in mv.g.animations.indices) mv.anim = a else mv.stopAnim()
+        }
+    }
+
+    private fun handleGestures() {
+        var changed = false
+        while (true) {
+            val gst = gestures.poll() ?: break
+            when (gst[0].toInt()) {
+                0 -> { dragP0 = screenToFloor(gst[1], gst[2]); dragO0 = doubleArrayOf(ox, oy) }
+                1 -> {
+                    val p0 = dragP0 ?: continue
+                    val p = screenToFloor(gst[1], gst[2]) ?: continue
+                    ox = dragO0[0] + p[0] - p0[0]; oy = dragO0[1] + p[1] - p0[1]
+                    changed = true
+                }
+                2 -> {
+                    modelSize = (modelSize * gst[1]).coerceIn(0.03f, 5f)
+                    psi -= gst[2]
+                    changed = true
+                    act.sendSize(modelSize)
+                }
+            }
+        }
+        if (changed) tracker.setBoard(ox, oy, psi)
+    }
+
+    private fun drawModel() {
+        val mv = modelView ?: return
+        mv.update()
+        // tabuleiro em metros (sem escala), para a sombra e a luz
+        val c = cos(psi).toFloat(); val sn = sin(psi).toFloat()
+        java.util.Arrays.fill(world, 0f)
+        world[0] = c; world[1] = sn; world[6] = 1f; world[8] = sn; world[9] = -c
+        world[12] = ox.toFloat(); world[13] = oy.toFloat(); world[15] = 1f
+        Matrix.multiplyMM(boardM, 0, view, 0, world, 0)
+        Matrix.multiplyMV(lDir, 0, boardM, 0, floatArrayOf(.35f, 1f, .45f, 0f), 0)
+        Matrix.multiplyMV(up, 0, boardM, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
+        val b = mv.g.bounds
+        val sm = modelSize / mv.span
+        val r = max(b[3] - b[0], b[5] - b[2]) * sm * .55f
+        GLES20.glDepthMask(false)
+        drawFlat(disc, local(0f, .002f, 0f, r * 1.25f, 1f, r * 1.25f), 0f, 0f, 0f, .12f)
+        drawFlat(disc, local(0f, .003f, 0f, r * .8f, 1f, r * .8f), 0f, 0f, 0f, .18f)
+        GLES20.glDepthMask(true)
+        val m = FloatArray(16)
+        Matrix.setIdentityM(tmp, 0)
+        Matrix.scaleM(tmp, 0, sm, sm, sm)
+        Matrix.translateM(tmp, 0, -(b[0] + b[3]) / 2f, -b[1], -(b[2] + b[5]) / 2f)
+        Matrix.multiplyMM(m, 0, boardM, 0, tmp, 0)
+        mv.draw(texProg, proj, m, lDir, up)
     }
 
     /** Monta boardM: casas do tabuleiro (1 = uma casa, y = 0 no topo) -> câmera OpenGL. */

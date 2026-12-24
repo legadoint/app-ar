@@ -3,148 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<title>Xadrez no chão</title>
+<title>Realidade aumentada</title>
 <style>
-:root{--ink:#fff7ea;--acc:#ff5a4e;--glass:rgba(20,14,10,.72);--line:rgba(255,247,234,.18)}
-*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--ink);font:16px/1.45 system-ui,Roboto,sans-serif;user-select:none;-webkit-user-select:none}
-body.preview{background:radial-gradient(120% 90% at 50% 20%,#5b3f2b 0%,#2a1c12 55%,#140d08 100%)}
-button{font:inherit;color:inherit;cursor:pointer}
-[hidden]{display:none!important}
-#tap{position:fixed;inset:0}
-.topbar{position:fixed;left:0;right:0;top:0;padding:max(10px,env(safe-area-inset-top)) 12px 10px;display:flex;gap:8px;align-items:flex-start}
-.pill{background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:8px 12px}
-#statusBox{flex:1}
-#status{font-weight:700;font-size:17px;line-height:1.25}
-#last,#heard{font-size:13px;color:#e8d8c2;line-height:1.35}
-#heard{color:#bfe8ff}
-.icon{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:var(--glass);border:1px solid var(--line);flex:none}
-.icon svg{width:22px;height:22px}
-#hint{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);width:min(320px,86vw);text-align:center;font-weight:500;pointer-events:none}
-.bottom{position:fixed;left:0;right:0;bottom:0;padding:10px 12px max(12px,env(safe-area-inset-bottom));display:grid;gap:10px}
-.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.chip{min-height:44px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--glass);font-weight:500;font-size:15px}
-.chip.hot{background:#f3ece0;color:#2a1c12;border-color:transparent}
-.sizer{display:flex;align-items:center;gap:4px;background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:0 4px}
-.sizer button{width:40px;height:44px;border:0;background:none;font-size:22px;font-weight:700}
-.sizer span{font-size:14px;min-width:54px;text-align:center}
-#mic{display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;border:0;border-radius:30px;background:var(--acc);color:#fff;font-weight:700;font-size:18px}
-#mic svg{width:26px;height:26px}
-#mic.on{background:#1aa36b}
-#f{display:flex;gap:8px}
-#cmd{flex:1;height:46px;border-radius:14px;border:1px solid var(--line);background:var(--glass);color:var(--ink);padding:0 14px;font-size:16px;user-select:text;-webkit-user-select:text}
-#cmd::placeholder{color:#bda98f}
-#f button{height:46px;padding:0 16px;border-radius:14px;border:0;background:#f3ece0;color:#2a1c12;font-weight:700}
-#toast{position:fixed;left:50%;bottom:calc(200px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(420px,92vw);background:#fff7ea;color:#2a1c12;border-radius:14px;padding:10px 14px;font-size:15px;pointer-events:none}
-#handles{position:fixed;inset:0;pointer-events:none}
-.hd{position:fixed;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:4px solid #fff;background:rgba(255,90,78,.55);box-shadow:0 0 0 2px rgba(0,0,0,.35);pointer-events:auto;touch-action:none}
-.hd::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#fff}
-#b2d{position:fixed;left:50%;top:50%;transform:translate(-50%,-56%);width:min(92vw,380px);aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border:6px solid #3d2a1d;border-radius:6px}
-#b2d div{display:grid;place-items:center;font-size:min(8.5vw,38px);line-height:1;color:#111}
-#b2d .l{background:#efdfc2}#b2d .d{background:#8c5b3b}
-#b2d .s{box-shadow:inset 0 0 0 4px #39c6ff}#b2d .t::after{content:"";width:28%;height:28%;border-radius:50%;background:rgba(26,124,255,.75)}
-#b2d .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
-.sheet{position:fixed;inset:0;background:rgba(10,6,3,.55);display:flex;align-items:flex-end;justify-content:center;z-index:5}
-.panel{width:min(520px,100%);max-height:88vh;overflow:auto;background:#fff7ea;color:#2a1c12;border-radius:22px 22px 0 0;padding:20px 20px max(20px,env(safe-area-inset-bottom))}
-.panel h2{margin:0 0 12px;font-size:24px;line-height:1.1}
-.panel h3{margin:18px 0 6px;font-size:17px}
-.panel li{margin:0 0 6px}
-.panel ul{padding-left:20px;margin:0 0 8px}
-.panel code{background:#efe0c8;border-radius:6px;padding:1px 6px;font-size:15px}
-.check{display:flex;align-items:center;gap:12px;min-height:44px;font-weight:500}
-.check input{width:22px;height:22px;accent-color:var(--acc)}
-.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
-.btn{min-height:46px;padding:0 18px;border-radius:14px;border:0;background:#2a1c12;color:#fff7ea;font-weight:700}
-.btn.alt{background:#e9dac2;color:#2a1c12}
-.btn.red{background:var(--acc)}
-.small{font-size:13px;color:#6b5440;margin-top:12px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#1b130d;color:#fff7ea;font:16px/1.45 system-ui,Roboto,sans-serif}
+main{min-height:100%;display:grid;place-content:center;gap:14px;padding:max(24px,env(safe-area-inset-top)) 20px 24px;width:min(460px,100%);margin:0 auto}
+h1{font-size:34px;line-height:1.05;margin:0 0 6px}
+p{margin:0 0 10px;color:#e8d8c2}
+a{display:flex;align-items:center;gap:16px;text-decoration:none;border-radius:20px;padding:18px;min-height:88px;background:#f3ece0;color:#2a1c12}
+a.main{background:#ff5a4e;color:#fff}
+a b{display:block;font-size:20px}
+a span{display:block;font-size:14px;opacity:.85}
+a svg{flex:none;width:40px;height:40px}
+small{color:#bda98f}
 </style>
 </head>
 <body>
-<div id="tap"></div>
-<div id="b2d" hidden></div>
-<div id="handles" hidden><div class="hd" data-i="0"></div><div class="hd" data-i="1"></div><div class="hd" data-i="2"></div><div class="hd" data-i="3"></div></div>
-<div class="topbar">
-  <div class="pill" id="statusBox" aria-live="polite">
-    <div id="status">Vez das brancas</div>
-    <div id="last">Diga, por exemplo: e2 para e4</div>
-    <div id="heard"></div>
-  </div>
-  <button class="icon" id="bSet" aria-label="Ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
-</div>
-<div class="pill" id="hint">Aponte o celular para a folha com os códigos, deitada no chão.</div>
-<div class="bottom">
-  <div class="row">
-    <button class="chip hot" id="bPlace">Colocar aqui</button>
-    <button class="chip" id="bAdj" hidden>Ajustar cantos</button>
-    <div class="sizer">
-      <button id="sMinus" aria-label="Diminuir tabuleiro">−</button>
-      <span id="sizeQ">1,0 m</span>
-      <button id="sPlus" aria-label="Aumentar tabuleiro">+</button>
-    </div>
-    <button class="chip" id="bUndo">Desfazer</button>
-    <button class="chip" id="bNew">Novo jogo</button>
-  </div>
-  <button id="mic" aria-pressed="false">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-    <span id="micT">Falar jogada</span>
-  </button>
-  <form id="f" autocomplete="off">
-    <input id="cmd" aria-label="Digite a jogada" placeholder="ou digite: cavalo f3">
-    <button type="submit">Jogar</button>
-  </form>
-</div>
-<div id="toast" role="status" hidden></div>
-
-<section class="sheet" id="settings" hidden>
-  <div class="panel">
-    <h2>Ajustes</h2>
-    <label class="check"><input type="checkbox" id="vsAI"> Jogar contra o celular (ele fica com as pretas)</label>
-    <label class="check"><input type="checkbox" id="talk" checked> Falar a jogada em voz alta</label>
-    <label class="check"><input type="checkbox" id="show2d"> Mostrar também o tabuleiro 2D na tela</label>
-    <div class="actions">
-      <button class="btn" data-close>Pronto</button>
-      <button class="btn alt" id="bHelp">Como jogar</button>
-    </div>
-    <p class="small" id="ver"></p>
-  </div>
-</section>
-<section class="sheet" id="confirm" hidden>
-  <div class="panel">
-    <h2>Começar um jogo novo?</h2>
-    <p>A partida atual vai ser apagada.</p>
-    <div class="actions"><button class="btn red" id="yesNew">Começar de novo</button><button class="btn alt" data-close>Continuar esta</button></div>
-  </div>
-</section>
-<section class="sheet" id="help" hidden>
-  <div class="panel">
-    <h2>Como jogar</h2>
-    <h3>Colocar o tabuleiro</h3>
-    <ul>
-      <li>O jeito mais firme: imprima a folha com os códigos, deite no chão e aponte o celular para ela. O tabuleiro aparece sozinho em cima da folha, com as brancas do lado de baixo da folha.</li>
-      <li>Ande em volta à vontade, deixando a folha (ou o chão perto dela) aparecer na tela.</li>
-      <li>Sem a folha: aponte para o chão, um pouco à frente. Um quadrado branco mostra onde o tabuleiro vai ficar.</li>
-      <li>Toque em <b>Colocar aqui</b>. O app guarda os detalhes do piso naquele lugar e segue eles pela câmera, então o tabuleiro fica preso ali.</li>
-      <li>Ande devagar e mantenha um pedaço do chão perto do tabuleiro na tela. Piso com desenho (taco, ladrilho, tapete) segura melhor. Em piso liso, fique parado e só gire o celular.</li>
-      <li>Toque em <b>Ajustar cantos</b> e arraste as quatro bolinhas com o dedo até os cantos ficarem onde você quer no chão. Dá para mudar o tamanho e girar assim. Toque em <b>Pronto</b> no fim. Pode ajustar de novo quando quiser.</li>
-      <li>Se o tabuleiro escorregar, ajuste os cantos ou toque em <b>Mover tabuleiro</b> e coloque de novo.</li>
-      <li><b>−</b> e <b>+</b> mudam o tamanho, até 3 metros. <b>Mover tabuleiro</b> solta para colocar em outro lugar.</li>
-    </ul>
-    <h3>Jogar pela voz</h3>
-    <ul>
-      <li>Toque em <b>Falar jogada</b>. Ele fica ouvindo até você tocar de novo.</li>
-      <li><code>e2 para e4</code>, <code>g1 f3</code>, <code>cavalo f3</code>, <code>bispo c4</code>, <code>e4</code></li>
-      <li><code>roque</code>, <code>roque grande</code>, <code>a7 a8 cavalo</code>, <code>desfazer</code>, <code>novo jogo</code></li>
-    </ul>
-    <h3>Sem voz</h3>
-    <ul><li>Digite a jogada, ou toque numa peça no chão e depois na casa marcada.</li></ul>
-    <div class="actions"><button class="btn" data-close>Entendi</button></div>
-  </div>
-</section>
-
-<script src="chess.js"></script>
-<script src="cmd.js"></script>
-<script src="models.js"></script>
-<script src="game.js"></script>
+<main>
+  <h1>Realidade aumentada</h1>
+  <p>Deite a folha com os códigos no chão e escolha o que ver em cima dela.</p>
+  <a class="main" href="viewer.html">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+    <div><b>Ver modelos 3D</b><span>Seus modelos em cima da folha</span></div>
+  </a>
+  <a href="chess.html">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 21h8v-2H8zM9 18h6l-1-6 2-2-2-3h1V5h-1.5V3.5h-1V5h-1V3.5h-1V5H9v2h1L8 10l2 2z"/></svg>
+    <div><b>Xadrez no chão</b><span>Jogue falando as jogadas</span></div>
+  </a>
+  <small id="ver"></small>
+</main>
+<script>
+{
+const N = window.Nativo || null;
+window.onNative = ev => { if (ev && ev.type === 'version') document.getElementById('ver').textContent = 'Jogo versão ' + ev.content + ' · App versão ' + ev.app; };
+if (N) { if (N.setMode) N.setMode('chess'); N.ready(); }
+}
+</script>
 </body>
 </html>

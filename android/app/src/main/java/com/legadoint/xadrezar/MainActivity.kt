@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var renderer: BoardRenderer
     private lateinit var speech: Speech
     private lateinit var sensors: SensorManager
+    private lateinit var models: Models
     private val camExec = Executors.newSingleThreadExecutor()
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -73,11 +74,12 @@ class MainActivity : ComponentActivity() {
         tracker = Tracker(this)
         renderer = BoardRenderer(this, tracker)
         speech = Speech(this)
+        models = Models(this, renderer)
 
         val root = FrameLayout(this)
         gl = GLSurfaceView(this).apply {
             preserveEGLContextOnPause = true
-            setEGLContextClientVersion(2)
+            setEGLContextClientVersion(3)
             setEGLConfigChooser(8, 8, 8, 8, 16, 0)
             setRenderer(renderer)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
@@ -279,6 +281,13 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun place(): Boolean = tracker.requestPlace()
         @JavascriptInterface fun unplace() = tracker.requestUnplace()
         @JavascriptInterface fun tap(x: Double, y: Double) = renderer.queueTap(x.toFloat(), y.toFloat())
+        @JavascriptInterface fun setMode(m: String) { renderer.mode = if (m == "model") "model" else "chess" }
+        @JavascriptInterface fun setModelSize(m: Double) { renderer.modelSize = m.toFloat().coerceIn(0.03f, 5f) }
+        @JavascriptInterface fun loadModel(name: String) = models.loadRemote(name)
+        @JavascriptInterface fun pickModel() { runOnUiThread { models.pick() } }
+        @JavascriptInterface fun setAnim(i: Int) = renderer.setAnim(i)
+        @JavascriptInterface fun drag(start: Boolean, x: Double, y: Double) = renderer.queueGesture(if (start) 0 else 1, x.toFloat(), y.toFloat())
+        @JavascriptInterface fun pinch(scale: Double, turn: Double) = renderer.queueGesture(2, scale.toFloat(), turn.toFloat())
         @JavascriptInterface fun adjust(on: Boolean) { renderer.adjusting = on }
         @JavascriptInterface fun corner(i: Int, x: Double, y: Double) = renderer.queueCorner(i, x.toFloat(), y.toFloat())
         @JavascriptInterface fun listen(on: Boolean) { runOnUiThread { if (on) startListening() else speech.stop() } }

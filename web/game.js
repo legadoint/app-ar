@@ -268,6 +268,7 @@ $('bNew').addEventListener('click', () => openSheet('confirm'));
 $('yesNew').addEventListener('click', () => { novoJogo(); closeSheets(); });
 $('bSet').addEventListener('click', () => openSheet('settings'));
 $('bHelp').addEventListener('click', () => openSheet('help'));
+if ($('bHome')) $('bHome').addEventListener('click', () => { if (N) N.listen(false); location.href = 'index.html'; });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
 $('vsAI').addEventListener('change', e => { S.vsAI = e.target.checked; save(); if (S.vsAI && game.turn() === 'b' && !game.game_over()) { S.thinking = true; status(); setTimeout(aiMove, 500); } });
 $('talk').addEventListener('change', e => { S.talk = e.target.checked; save(); });
@@ -288,6 +289,6 @@ $('f').addEventListener('submit', e => {
 restore();
 resetIds();
 if (!N) document.body.classList.add('preview');
-if (N) { N.setModels(JSON.stringify(window.MODELS)); N.setSize(S.size); N.ready(); }
+if (N) { if (N.setMode) N.setMode('chess'); N.setModels(JSON.stringify(window.MODELS)); N.setSize(S.size); N.ready(); }
 sendScene(true); status(); ui();
 }

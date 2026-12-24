@@ -1,4 +1,13 @@
 {
-  "version": 4,
-  "files": ["index.html", "game.js", "cmd.js", "chess.js", "models.js"]
+  "version": 5,
+  "files": [
+    "index.html",
+    "chess.html",
+    "viewer.html",
+    "viewer.js",
+    "game.js",
+    "cmd.js",
+    "chess.js",
+    "models.js"
+  ]
 }
