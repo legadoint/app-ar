@@ -36,6 +36,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 #cmd::placeholder{color:#bda98f}
 #f button{height:46px;padding:0 16px;border-radius:14px;border:0;background:#f3ece0;color:#2a1c12;font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(200px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(420px,92vw);background:#fff7ea;color:#2a1c12;border-radius:14px;padding:10px 14px;font-size:15px;pointer-events:none}
+#handles{position:fixed;inset:0;pointer-events:none}
+.hd{position:fixed;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:4px solid #fff;background:rgba(255,90,78,.55);box-shadow:0 0 0 2px rgba(0,0,0,.35);pointer-events:auto;touch-action:none}
+.hd::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#fff}
 #b2d{position:fixed;left:50%;top:50%;transform:translate(-50%,-56%);width:min(92vw,380px);aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border:6px solid #3d2a1d;border-radius:6px}
 #b2d div{display:grid;place-items:center;font-size:min(8.5vw,38px);line-height:1;color:#111}
 #b2d .l{background:#efdfc2}#b2d .d{background:#8c5b3b}
@@ -60,6 +63,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 <body>
 <div id="tap"></div>
 <div id="b2d" hidden></div>
+<div id="handles" hidden><div class="hd" data-i="0"></div><div class="hd" data-i="1"></div><div class="hd" data-i="2"></div><div class="hd" data-i="3"></div></div>
 <div class="topbar">
   <div class="pill" id="statusBox" aria-live="polite">
     <div id="status">Vez das brancas</div>
@@ -72,6 +76,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 <div class="bottom">
   <div class="row">
     <button class="chip hot" id="bPlace">Colocar aqui</button>
+    <button class="chip" id="bAdj" hidden>Ajustar cantos</button>
     <div class="sizer">
       <button id="sMinus" aria-label="Diminuir tabuleiro">−</button>
       <span id="sizeQ">1,0 m</span>
@@ -119,7 +124,8 @@ button{font:inherit;color:inherit;cursor:pointer}
       <li>Aponte o celular para o chão, um pouco à frente. Um quadrado branco mostra onde o tabuleiro vai ficar.</li>
       <li>Toque em <b>Colocar aqui</b>. O app guarda os detalhes do piso naquele lugar e segue eles pela câmera, então o tabuleiro fica preso ali.</li>
       <li>Ande devagar e mantenha um pedaço do chão perto do tabuleiro na tela. Piso com desenho (taco, ladrilho, tapete) segura melhor. Em piso liso, fique parado e só gire o celular.</li>
-      <li>Se o tabuleiro escorregar, toque em <b>Mover tabuleiro</b> e coloque de novo.</li>
+      <li>Toque em <b>Ajustar cantos</b> e arraste as quatro bolinhas com o dedo até os cantos ficarem onde você quer no chão. Dá para mudar o tamanho e girar assim. Toque em <b>Pronto</b> no fim. Pode ajustar de novo quando quiser.</li>
+      <li>Se o tabuleiro escorregar, ajuste os cantos ou toque em <b>Mover tabuleiro</b> e coloque de novo.</li>
       <li><b>−</b> e <b>+</b> mudam o tamanho, até 3 metros. <b>Mover tabuleiro</b> solta para colocar em outro lugar.</li>
     </ul>
     <h3>Jogar pela voz</h3>

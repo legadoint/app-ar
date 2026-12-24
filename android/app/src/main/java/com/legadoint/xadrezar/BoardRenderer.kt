@@ -84,6 +84,74 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
     fun postScene(json: String) = synchronized(lock) { pendingScene = json }
     fun queueTap(x: Float, y: Float) { taps.add(floatArrayOf(x, y)) }
 
+    /* ---------- ajuste dos cantos com os dedos ---------- */
+    @Volatile var adjusting = false
+    private val cornerMoves = ConcurrentLinkedQueue<FloatArray>()
+    private var adjFrame = 0
+    fun queueCorner(i: Int, x: Float, y: Float) { cornerMoves.add(floatArrayOf(i.toFloat(), x, y)) }
+
+    /** Cantos do tabuleiro no chão (mundo), na ordem: perto-esq, perto-dir, longe-dir, longe-esq. */
+    private fun worldCorners(): Array<DoubleArray> {
+        val h = sizeM * frameSize / 8.0 / 2.0
+        val c = cos(psi); val sn = sin(psi)
+        val loc = arrayOf(doubleArrayOf(-h, h), doubleArrayOf(h, h), doubleArrayOf(h, -h), doubleArrayOf(-h, -h))
+        // x do tabuleiro = (c, sn), z do tabuleiro = (sn, -c)
+        return Array(4) { i -> doubleArrayOf(ox + loc[i][0] * c + loc[i][1] * sn, oy + loc[i][0] * sn - loc[i][1] * c) }
+    }
+
+    /** Ponto da tela (0..1) -> ponto do chão no mundo, ou null. */
+    private fun screenToFloor(nx: Float, ny: Float): DoubleArray? {
+        val m = FloatArray(16); val inv = FloatArray(16)
+        Matrix.multiplyMM(m, 0, proj, 0, view, 0)
+        if (!Matrix.invertM(inv, 0, m, 0)) return null
+        val x = nx * 2f - 1f; val y = 1f - ny * 2f
+        val a = FloatArray(4); val b = FloatArray(4)
+        Matrix.multiplyMV(a, 0, inv, 0, floatArrayOf(x, y, -1f, 1f), 0)
+        Matrix.multiplyMV(b, 0, inv, 0, floatArrayOf(x, y, 1f, 1f), 0)
+        for (i in 0 until 3) { a[i] /= a[3]; b[i] /= b[3] }
+        val dz = b[2] - a[2]
+        if (abs(dz) < 1e-6f) return null
+        val t = -a[2] / dz
+        if (t < 0f || t > 1f) return null
+        return doubleArrayOf((a[0] + (b[0] - a[0]) * t).toDouble(), (a[1] + (b[1] - a[1]) * t).toDouble())
+    }
+
+    private fun worldToScreen(p: DoubleArray): FloatArray? {
+        val m = FloatArray(16); val v = FloatArray(4)
+        Matrix.multiplyMM(m, 0, proj, 0, view, 0)
+        Matrix.multiplyMV(v, 0, m, 0, floatArrayOf(p[0].toFloat(), p[1].toFloat(), 0f, 1f), 0)
+        if (v[3] <= 0f) return null
+        return floatArrayOf((v[0] / v[3] + 1f) / 2f, (1f - v[1] / v[3]) / 2f)
+    }
+
+    private fun handleCorners() {
+        var changed = false
+        var pts = worldCorners()
+        while (true) {
+            val mv = cornerMoves.poll() ?: break
+            val i = mv[0].toInt(); if (i !in 0..3) continue
+            val p = screenToFloor(mv[1], mv[2]) ?: continue
+            pts[i] = p
+            // encaixa o melhor quadrado nos quatro pontos
+            val cxw = pts.sumOf { it[0] } / 4; val cyw = pts.sumOf { it[1] } / 4
+            val bx = doubleArrayOf((pts[1][0] - pts[0][0] + pts[2][0] - pts[3][0]) / 2, (pts[1][1] - pts[0][1] + pts[2][1] - pts[3][1]) / 2)
+            val bz = doubleArrayOf((pts[0][0] - pts[3][0] + pts[1][0] - pts[2][0]) / 2, (pts[0][1] - pts[3][1] + pts[1][1] - pts[2][1]) / 2)
+            val vx = bx[0] - bz[1]; val vy = bx[1] + bz[0]
+            val side = (0 until 4).sumOf { k -> val a = pts[k]; val b = pts[(k + 1) % 4]; kotlin.math.hypot(a[0] - b[0], a[1] - b[1]) } / 4
+            ox = cxw; oy = cyw; psi = kotlin.math.atan2(vy, vx)
+            sizeM = (side * 8 / frameSize).toFloat().coerceIn(0.3f, 3.5f)
+            tracker.setBoard(ox, oy, psi)
+            pts = worldCorners()
+            changed = true
+        }
+        if (changed) act.sendSize(sizeM)
+        if (++adjFrame % 4 == 0 || changed) {
+            val arr = JSONArray()
+            for (p in pts) { val sp = worldToScreen(p) ?: return; arr.put(JSONArray().put(sp[0].toDouble()).put(sp[1].toDouble())) }
+            act.sendJs(JSONObject().put("type", "corners").put("pts", arr))
+        }
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.08f, 0.05f, 0.03f, 1f)
         bg = Background()
@@ -151,6 +219,7 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
+        if (placed && adjusting) handleCorners() else cornerMoves.clear()
         if (placed) {
             setBoard(ox, oy, psi, true)
             drawBoard()

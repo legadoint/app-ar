@@ -81,6 +81,10 @@ class Tracker(private val act: MainActivity) : ImageAnalysis.Analyzer, SensorEve
     fun requestPlace(): Boolean { if (!canPlace) return false; placeReq = true; return true }
     fun requestUnplace() { unplaceReq = true }
 
+    @Volatile private var boardReq: DoubleArray? = null
+    /** Novo lugar do tabuleiro no chão (ajuste dos cantos com os dedos). */
+    fun setBoard(x: Double, y: Double, ps: Double) { boardReq = doubleArrayOf(x, y, ps) }
+
     /* ---------- saída para o desenho ---------- */
     class Out {
         var buf: ByteBuffer? = null
@@ -185,6 +189,7 @@ class Tracker(private val act: MainActivity) : ImageAnalysis.Analyzer, SensorEve
             return
         }
 
+        boardReq?.let { b -> boardReq = null; ox = b[0]; oy = b[1]; psi = b[2] }
         // ---- já colocado: seguir o piso ----
         // previsão: rotação da câmera = correção * giroscópio
         val rPred = M3.mul(rOff, g)

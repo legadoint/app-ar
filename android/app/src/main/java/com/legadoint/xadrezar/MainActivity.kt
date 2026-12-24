@@ -249,6 +249,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    fun sendSize(m: Float) = sendJs(JSONObject().put("type", "size").put("m", m.toDouble()))
     fun sendMessage(t: String) = sendJs(JSONObject().put("type", "message").put("text", t))
     fun sendTap(sq: String?) = sendJs(JSONObject().put("type", "tap").put("sq", sq ?: JSONObject.NULL))
     fun sendSpeechState(on: Boolean) = sendJs(JSONObject().put("type", "speechState").put("on", on))
@@ -278,6 +279,8 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun place(): Boolean = tracker.requestPlace()
         @JavascriptInterface fun unplace() = tracker.requestUnplace()
         @JavascriptInterface fun tap(x: Double, y: Double) = renderer.queueTap(x.toFloat(), y.toFloat())
+        @JavascriptInterface fun adjust(on: Boolean) { renderer.adjusting = on }
+        @JavascriptInterface fun corner(i: Int, x: Double, y: Double) = renderer.queueCorner(i, x.toFloat(), y.toFloat())
         @JavascriptInterface fun listen(on: Boolean) { runOnUiThread { if (on) startListening() else speech.stop() } }
         @JavascriptInterface fun speak(t: String) { runOnUiThread { speakText(t) } }
         @JavascriptInterface fun ready() {

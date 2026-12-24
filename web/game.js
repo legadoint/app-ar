@@ -6,7 +6,7 @@ const N = window.Nativo || null;          // ponte com o app Android
 const game = new Chess();
 const NOME = Comando.NOME;
 const FILES = 'abcdefgh';
-const S = { size: 1.0, vsAI: false, talk: true, show2d: false, sel: null, listening: false, thinking: false, placed: false, tracking: 'searching', quality: '' };
+const S = { size: 1.0, vsAI: false, talk: true, show2d: false, sel: null, listening: false, thinking: false, placed: false, tracking: 'searching', quality: '', adjusting: false };
 
 /* ---------- Guardar a partida ---------- */
 function save() {
@@ -193,6 +193,8 @@ window.onNative = function (ev) {
     if (q === 'gyro' && S.quality !== 'gyro') toast('Este piso tem poucos detalhes para eu seguir. O tabuleiro gira certo, mas vai junto se você andar. Num piso com desenho, como taco, ladrilho ou tapete, ele fica preso.', 8000);
     S.quality = q; ui();
   }
+  else if (ev.type === 'corners') { if (S.adjusting && Array.isArray(ev.pts)) placeHandles(ev.pts); }
+  else if (ev.type === 'size') { const m = Number(ev.m); if (m > 0) { S.size = Math.round(m * 10) / 10; save(); $('sizeQ').textContent = S.size.toFixed(1).replace('.', ',') + ' m'; } }
   else if (ev.type === 'tap') { if (ev.sq) tapSquare(ev.sq); }
   else if (ev.type === 'speech') {
     $('heard').textContent = '“' + String(ev.text || '') + '”';
@@ -203,10 +205,42 @@ window.onNative = function (ev) {
   else if (ev.type === 'version') { $('ver').textContent = 'Jogo versão ' + ev.content + ' · App versão ' + ev.app; }
 };
 
+/* ---------- Ajustar os cantos com o dedo ---------- */
+const handles = Array.from(document.querySelectorAll('.hd'));
+let dragging = -1;
+function placeHandles(pts) {
+  pts.forEach((p, i) => {
+    if (i === dragging || !handles[i] || !Array.isArray(p)) return;
+    handles[i].style.left = (Number(p[0]) * window.innerWidth) + 'px';
+    handles[i].style.top = (Number(p[1]) * window.innerHeight) + 'px';
+  });
+}
+function setAdjust(on) {
+  S.adjusting = !!on; dragging = -1;
+  if (N && N.adjust) N.adjust(S.adjusting);
+  $('handles').hidden = !S.adjusting;
+  if (S.adjusting) toast('Arraste as bolinhas até os cantos ficarem onde você quer no chão.', 5000);
+  ui();
+}
+handles.forEach((h, i) => {
+  h.addEventListener('pointerdown', e => { dragging = i; try { h.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
+  h.addEventListener('pointermove', e => {
+    if (dragging !== i) return;
+    h.style.left = e.clientX + 'px'; h.style.top = e.clientY + 'px';
+    if (N && N.corner) N.corner(i, e.clientX / window.innerWidth, e.clientY / window.innerHeight);
+  });
+  const end = () => { if (dragging === i) dragging = -1; };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+});
+$('bAdj').addEventListener('click', () => setAdjust(!S.adjusting));
+
 /* ---------- Tela ---------- */
 function ui() {
   const placing = N && !S.placed;
-  $('bPlace').hidden = !N;
+  $('bPlace').hidden = !N || S.adjusting;
+  $('bAdj').hidden = !(N && S.placed && N.adjust);
+  $('bAdj').textContent = S.adjusting ? 'Pronto' : 'Ajustar cantos';
+  $('bAdj').classList.toggle('hot', S.adjusting);
   $('bPlace').textContent = S.placed ? 'Mover tabuleiro' : 'Colocar aqui';
   const weak = N && S.placed && (S.quality === 'weak' || S.quality === 'gyro');
   $('hint').hidden = !(placing || weak);
@@ -224,8 +258,8 @@ function openSheet(id) { closeSheets(); $(id).hidden = false; }
 function closeSheets() { document.querySelectorAll('.sheet').forEach(s => { s.hidden = true; }); }
 function setSize(v) { S.size = Math.round(Math.min(3, Math.max(0.4, v)) * 10) / 10; if (N) N.setSize(S.size); ui(); save(); }
 
-$('tap').addEventListener('click', e => { if (N) N.tap(e.clientX / window.innerWidth, e.clientY / window.innerHeight); });
-$('bPlace').addEventListener('click', () => { if (!N) return; if (S.placed) N.unplace(); else if (!N.place()) toast('Ainda não achei o chão. Mova o celular devagar, apontando para o piso.'); });
+$('tap').addEventListener('click', e => { if (N && !S.adjusting) N.tap(e.clientX / window.innerWidth, e.clientY / window.innerHeight); });
+$('bPlace').addEventListener('click', () => { if (!N) return; if (S.placed) { setAdjust(false); N.unplace(); } else if (!N.place()) toast('Ainda não achei o chão. Mova o celular devagar, apontando para o piso.'); });
 $('sMinus').addEventListener('click', () => setSize(S.size - (S.size > 1 ? 0.2 : 0.1)));
 $('sPlus').addEventListener('click', () => setSize(S.size + (S.size >= 1 ? 0.2 : 0.1)));
 $('bUndo').addEventListener('click', desfazer);
