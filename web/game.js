@@ -6,7 +6,7 @@ const N = window.Nativo || null;          // ponte com o app Android
 const game = new Chess();
 const NOME = Comando.NOME;
 const FILES = 'abcdefgh';
-const S = { size: 1.0, vsAI: false, talk: true, show2d: false, sel: null, listening: false, thinking: false, placed: false, tracking: 'searching' };
+const S = { size: 1.0, vsAI: false, talk: true, show2d: false, sel: null, listening: false, thinking: false, placed: false, tracking: 'searching', quality: '' };
 
 /* ---------- Guardar a partida ---------- */
 function save() {
@@ -188,6 +188,11 @@ function aiMove() {
 window.onNative = function (ev) {
   if (!ev || typeof ev !== 'object') return;
   if (ev.type === 'tracking') { S.tracking = ev.state; S.placed = ev.state === 'placed'; ui(); }
+  else if (ev.type === 'quality') {
+    const q = String(ev.q || '');
+    if (q === 'gyro' && S.quality !== 'gyro') toast('Este piso tem poucos detalhes para eu seguir. O tabuleiro gira certo, mas vai junto se você andar. Num piso com desenho, como taco, ladrilho ou tapete, ele fica preso.', 8000);
+    S.quality = q; ui();
+  }
   else if (ev.type === 'tap') { if (ev.sq) tapSquare(ev.sq); }
   else if (ev.type === 'speech') {
     $('heard').textContent = '“' + String(ev.text || '') + '”';
@@ -203,8 +208,10 @@ function ui() {
   const placing = N && !S.placed;
   $('bPlace').hidden = !N;
   $('bPlace').textContent = S.placed ? 'Mover tabuleiro' : 'Colocar aqui';
-  $('hint').hidden = !placing;
-  $('hint').textContent = S.tracking === 'found' ? 'Chão encontrado. Toque em Colocar aqui.' : S.tracking === 'nocamera' ? 'A câmera ou o AR não estão disponíveis.' : 'Procurando o chão. Mova o celular devagar, apontando para o piso.';
+  const weak = N && S.placed && (S.quality === 'weak' || S.quality === 'gyro');
+  $('hint').hidden = !(placing || weak);
+  if (placing) $('hint').textContent = S.tracking === 'found' ? 'Aponte para o chão, um pouco à frente, e toque em Colocar aqui. Piso com desenho, como taco, ladrilho ou tapete, segura melhor.' : S.tracking === 'nosensor' ? 'Não consegui ler o giroscópio do celular.' : S.tracking === 'nocamera' ? 'A câmera não está disponível.' : 'Aponte o celular para o chão, um pouco à frente.';
+  else if (weak) $('hint').textContent = S.quality === 'gyro' ? 'Piso liso: fique parado e só gire o celular.' : 'Mova o celular mais devagar, mostrando o chão perto do tabuleiro.';
   $('mic').classList.toggle('on', S.listening);
   $('mic').setAttribute('aria-pressed', S.listening ? 'true' : 'false');
   $('micT').textContent = S.listening ? 'Ouvindo…' : 'Falar jogada';

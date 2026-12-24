@@ -4,34 +4,22 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.os.SystemClock
-import com.google.ar.core.Anchor
-import com.google.ar.core.Coordinates2d
-import com.google.ar.core.Frame
-import com.google.ar.core.HitResult
-import com.google.ar.core.LightEstimate
-import com.google.ar.core.Plane
-import com.google.ar.core.Pose
-import com.google.ar.core.Session
-import com.google.ar.core.TrackingState
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentLinkedQueue
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
-import kotlin.math.atan2
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
+/** Desenha a imagem da câmera e, por cima, o tabuleiro no lugar que o Tracker calculou. */
+class BoardRenderer(private val act: MainActivity, private val tracker: Tracker) : GLSurfaceView.Renderer {
 
-    @Volatile var session: Session? = null
     @Volatile var sizeM = 1f
-    @Volatile private var hasReticle = false
-    @Volatile private var placeRequested = false
-    @Volatile private var unplaceRequested = false
     private val taps = ConcurrentLinkedQueue<FloatArray>()
 
     private val lock = Any()
@@ -42,20 +30,26 @@ class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
     private lateinit var bg: Background
     private lateinit var lit: Program
     private lateinit var flat: Program
-    private var textureFor: Session? = null
     private var vw = 1
     private var vh = 1
-    private var geometryChanged = true
+    private var lastSeq = -1L
+
+    // última pose recebida
+    private var iw = 0; private var ih = 0
+    private var fx = 0.0; private var fy = 0.0; private var cx = 0.0; private var cy = 0.0
+    private val rcw = DoubleArray(9); private val tw = DoubleArray(3)
+    private var placed = false; private var ox = 0.0; private var oy = 0.0; private var psi = 0.0
+    private var reticle = false; private var rx = 0.0; private var ry = 0.0; private var rpsi = 0.0
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
-    private val vp = FloatArray(16)
     private val mvp = FloatArray(16)
     private val model = FloatArray(16)
     private val boardM = FloatArray(16)
     private val tmp = FloatArray(16)
-    private val camPos = FloatArray(3)
-    private var light = 1f
+    private val world = FloatArray(16)
+    private val lDir = FloatArray(4)
+    private val up = FloatArray(4)
 
     private val pieceMesh = HashMap<String, Mesh>()
     private var cube: Mesh? = null
@@ -64,7 +58,6 @@ class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
     private var ring: Mesh? = null
     private var reticleRing: Mesh? = null
 
-    // cores (o arquivo models.js manda as definitivas)
     private var colW = floatArrayOf(.95f, .92f, .87f)
     private var colB = floatArrayOf(.17f, .15f, .14f)
     private var colLight = floatArrayOf(.94f, .87f, .76f)
@@ -78,10 +71,6 @@ class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
     private var frameSize = 9f
     private var thickness = .35f
 
-    private var anchor: Anchor? = null
-    private var yaw = 0f
-    private var reported = ""
-
     private class P(val id: Int, var t: String, val c: String, var x: Float, var z: Float) {
         var fx = x; var fz = z; var tx = x; var tz = z
         var t0 = 0L; var dur = 0L; var hop = 0f; var y = 0f
@@ -91,16 +80,12 @@ class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
     private val pieces = LinkedHashMap<Int, P>()
     private var marks = ArrayList<Pair<String, String>>()
 
-    /* ---------- chamadas que vêm da página ---------- */
     fun postModels(json: String) = synchronized(lock) { pendingModels = json }
     fun postScene(json: String) = synchronized(lock) { pendingScene = json }
-    fun requestPlace(): Boolean { if (!hasReticle) return false; placeRequested = true; return true }
-    fun requestUnplace() { unplaceRequested = true }
     fun queueTap(x: Float, y: Float) { taps.add(floatArrayOf(x, y)) }
-    fun resendState() { reported = "" }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClearColor(0.08f, 0.05f, 0.03f, 1f)
         bg = Background()
         lit = Program(LIT_VS, LIT_FS)
         flat = Program(FLAT_VS, FLAT_FS)
@@ -109,102 +94,94 @@ class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
         disc = MeshBuilder().ring(0f).build()
         ring = MeshBuilder().ring(.78f).build()
         reticleRing = MeshBuilder().ring(.7f).build()
-        textureFor = null
         pieceMesh.clear()
+        lastSeq = -1L
         synchronized(lock) { if (pendingModels == null) pendingModels = lastModels }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
-        vw = width; vh = height; geometryChanged = true
+        vw = width; vh = height
     }
 
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        val s = session ?: return
-        if (textureFor !== s) { s.setCameraTextureName(bg.texture); textureFor = s; geometryChanged = true }
-        if (geometryChanged) { s.setDisplayGeometry(act.displayRotation(), vw, vh); geometryChanged = false }
-        val frame: Frame = try { s.update() } catch (e: Exception) { return }
-        if (frame.hasDisplayGeometryChanged()) {
-            frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, bg.ndcBuffer(), Coordinates2d.TEXTURE_NORMALIZED, bg.tex)
+        tracker.withLatest { o ->
+            val b = o.buf
+            if (b != null && o.seq != lastSeq) {
+                lastSeq = o.seq
+                bg.upload(b, o.w, o.h)
+                iw = o.w; ih = o.h; fx = o.fx; fy = o.fy; cx = o.cx; cy = o.cy
+                System.arraycopy(o.rcw, 0, rcw, 0, 9); System.arraycopy(o.t, 0, tw, 0, 3)
+                placed = o.placed; ox = o.ox; oy = o.oy; psi = o.psi
+                reticle = o.reticle; rx = o.rx; ry = o.ry; rpsi = o.rpsi
+            }
         }
-        if (frame.timestamp == 0L) return
-        bg.draw()
         applyPending()
+        if (iw == 0) return
 
-        val cam = frame.camera
-        if (cam.trackingState != TrackingState.TRACKING) {
-            if (anchor == null) { hasReticle = false; report("searching") }
-            taps.clear()
-            return
-        }
-        cam.getProjectionMatrix(proj, 0, 0.03f, 60f)
-        cam.getViewMatrix(view, 0)
-        Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
-        val cp = cam.pose
-        camPos[0] = cp.tx(); camPos[1] = cp.ty(); camPos[2] = cp.tz()
-        val le = frame.lightEstimate
-        if (le.state == LightEstimate.State.VALID) {
-            light = light * .9f + (min(1.35f, max(.55f, .45f + le.pixelIntensity * 1.3f))) * .1f
-        }
+        // imagem cobrindo a tela, cortando as sobras
+        val s = max(vw.toDouble() / iw, vh.toDouble() / ih)
+        val x0 = (vw - iw * s) / 2; val y0 = (vh - ih * s) / 2
+        bg.draw((iw * s / vw).toFloat(), (ih * s / vh).toFloat())
 
-        if (unplaceRequested) {
-            unplaceRequested = false
-            anchor?.detach(); anchor = null
+        // projeção com a lente da câmera, em pixels da tela
+        val sfx = fx * s; val sfy = fy * s; val scx = cx * s + x0; val scy = cy * s + y0
+        val n = 0.03f; val f = 60f
+        java.util.Arrays.fill(proj, 0f)
+        proj[0] = (2 * sfx / vw).toFloat()
+        proj[5] = (2 * sfy / vh).toFloat()
+        proj[8] = (1 - 2 * scx / vw).toFloat()
+        proj[9] = (2 * scy / vh - 1).toFloat()
+        proj[10] = -(f + n) / (f - n)
+        proj[11] = -1f
+        proj[14] = -2 * f * n / (f - n)
+
+        // vista: mundo -> câmera (OpenCV) -> câmera (OpenGL: y e z invertidos)
+        java.util.Arrays.fill(view, 0f)
+        for (r in 0 until 3) {
+            val sg = if (r == 0) 1f else -1f
+            for (c in 0 until 3) view[c * 4 + r] = (rcw[r * 3 + c] * sg).toFloat()
+            view[12 + r] = (tw[r] * sg).toFloat()
         }
+        view[15] = 1f
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
-        if (anchor == null) {
-            val hit = centerHit(frame)
-            hasReticle = hit != null
-            if (placeRequested) {
-                placeRequested = false
-                if (hit != null) {
-                    anchor = try { hit.createAnchor() } catch (e: Exception) { null }
-                    anchor?.let { a ->
-                        val ap = a.pose
-                        yaw = atan2(camPos[0] - ap.tx(), camPos[2] - ap.tz())
-                    }
-                }
+        if (placed) {
+            setBoard(ox, oy, psi, true)
+            drawBoard()
+            while (true) {
+                val t = taps.poll() ?: break
+                act.sendTap(squareAt(t[0], t[1]))
             }
-            if (anchor == null) {
-                report(if (hit != null) "found" else "searching")
-                if (hit != null) drawReticle(hit.hitPose)
-            }
+        } else {
+            taps.clear()
+            if (reticle) { setBoard(rx, ry, rpsi, false); drawReticle() }
         }
-        val a = anchor
-        if (a != null) {
-            report("placed")
-            if (a.trackingState == TrackingState.TRACKING) {
-                drawBoard(a.pose)
-                while (true) {
-                    val t = taps.poll() ?: break
-                    act.sendTap(squareAt(t[0], t[1], a.pose))
-                }
-            }
-        } else taps.clear()
     }
 
-    private fun report(state: String) {
-        if (state == reported) return
-        reported = state
-        act.sendJs(JSONObject().put("type", "tracking").put("state", state))
+    /** Monta boardM: casas do tabuleiro (1 = uma casa, y = 0 no topo) -> câmera OpenGL. */
+    private fun setBoard(x: Double, y: Double, ps: Double, lifted: Boolean) {
+        val c = cos(ps).toFloat(); val sn = sin(ps).toFloat()
+        java.util.Arrays.fill(world, 0f)
+        // colunas: eixo x, eixo y (para cima), eixo z (para o jogador) do tabuleiro, no mundo
+        world[0] = c; world[1] = sn; world[2] = 0f
+        world[4] = 0f; world[5] = 0f; world[6] = 1f
+        world[8] = sn; world[9] = -c; world[10] = 0f
+        world[12] = x.toFloat(); world[13] = y.toFloat(); world[14] = 0f; world[15] = 1f
+        Matrix.multiplyMM(tmp, 0, view, 0, world, 0)
+        val u = sizeM / 8f
+        Matrix.scaleM(tmp, 0, u, u, u)
+        if (lifted) Matrix.translateM(tmp, 0, 0f, thickness, 0f) else Matrix.translateM(tmp, 0, 0f, .02f, 0f)
+        System.arraycopy(tmp, 0, boardM, 0, 16)
+        Matrix.multiplyMV(lDir, 0, boardM, 0, floatArrayOf(.35f, 1f, .45f, 0f), 0)
+        Matrix.multiplyMV(up, 0, boardM, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
     }
 
-    private fun centerHit(frame: Frame): HitResult? {
-        val hits = try { frame.hitTest(vw / 2f, vh / 2f) } catch (e: Exception) { return null }
-        for (h in hits) {
-            val t = h.trackable
-            if (t is Plane && t.type == Plane.Type.HORIZONTAL_UPWARD_FACING && t.isPoseInPolygon(h.hitPose)) return h
-        }
-        return null
-    }
-
-    /* ---------- dados vindos da página ---------- */
     private fun applyPending() {
         var m: String? = null; var sc: String? = null
         synchronized(lock) { m = pendingModels; pendingModels = null; sc = pendingScene; pendingScene = null }
@@ -312,23 +289,24 @@ class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
         }
     }
 
-    /* ---------- desenho ---------- */
     private fun drawLit(mesh: Mesh?, m: FloatArray, color: FloatArray) {
         if (mesh == null) return
         GLES20.glUseProgram(lit.id)
-        Matrix.multiplyMM(mvp, 0, vp, 0, m, 0)
+        Matrix.multiplyMM(mvp, 0, proj, 0, m, 0)
         GLES20.glUniformMatrix4fv(lit.uni("uMVP"), 1, false, mvp, 0)
         GLES20.glUniformMatrix4fv(lit.uni("uModel"), 1, false, m, 0)
         GLES20.glUniform3f(lit.uni("uColor"), color[0], color[1], color[2])
-        GLES20.glUniform1f(lit.uni("uLight"), light)
-        GLES20.glUniform3f(lit.uni("uCam"), camPos[0], camPos[1], camPos[2])
+        GLES20.glUniform1f(lit.uni("uLight"), 1f)
+        GLES20.glUniform3f(lit.uni("uCam"), 0f, 0f, 0f)
+        GLES20.glUniform3f(lit.uni("uL"), lDir[0], lDir[1], lDir[2])
+        GLES20.glUniform3f(lit.uni("uUp"), up[0], up[1], up[2])
         mesh.draw(lit.attr("aPos"), lit.attr("aNor"))
     }
 
     private fun drawFlat(mesh: Mesh?, m: FloatArray, r: Float, g: Float, b: Float, a: Float) {
         if (mesh == null) return
         GLES20.glUseProgram(flat.id)
-        Matrix.multiplyMM(mvp, 0, vp, 0, m, 0)
+        Matrix.multiplyMM(mvp, 0, proj, 0, m, 0)
         GLES20.glUniformMatrix4fv(flat.uni("uMVP"), 1, false, mvp, 0)
         GLES20.glUniform4f(flat.uni("uColor"), r, g, b, a)
         mesh.draw(flat.attr("aPos"), -1)
@@ -343,13 +321,7 @@ class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
         return model
     }
 
-    private fun drawReticle(pose: Pose) {
-        val u = sizeM / 8f
-        val ry = Math.toDegrees(atan2((camPos[0] - pose.tx()).toDouble(), (camPos[2] - pose.tz()).toDouble())).toFloat()
-        Matrix.setIdentityM(boardM, 0)
-        Matrix.translateM(boardM, 0, pose.tx(), pose.ty() + .002f, pose.tz())
-        Matrix.rotateM(boardM, 0, ry, 0f, 1f, 0f)
-        Matrix.scaleM(boardM, 0, u, u, u)
+    private fun drawReticle() {
         GLES20.glDepthMask(false)
         val h = frameSize / 2f; val w = .08f
         drawFlat(quad, local(0f, 0f, 0f, frameSize, 1f, frameSize), 1f, 1f, 1f, .12f)
@@ -361,16 +333,8 @@ class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
         GLES20.glDepthMask(true)
     }
 
-    private fun drawBoard(pose: Pose) {
+    private fun drawBoard() {
         animate()
-        val u = sizeM / 8f
-        Matrix.setIdentityM(boardM, 0)
-        Matrix.translateM(boardM, 0, pose.tx(), pose.ty(), pose.tz())
-        Matrix.rotateM(boardM, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
-        Matrix.scaleM(boardM, 0, u, u, u)
-        Matrix.translateM(boardM, 0, 0f, thickness, 0f)
-
-        // sombra no chão, para o tabuleiro parecer apoiado
         GLES20.glDepthMask(false)
         val floorY = -thickness + .004f
         drawFlat(quad, local(0f, floorY, 0f, frameSize + 1.4f, 1f, frameSize + 1.4f), 0f, 0f, 0f, .10f)
@@ -408,27 +372,22 @@ class ArRenderer(private val act: MainActivity) : GLSurfaceView.Renderer {
         }
     }
 
-    /** Converte um toque na tela na casa do tabuleiro (ou null). */
-    private fun squareAt(nx: Float, ny: Float, pose: Pose): String? {
-        val inv = FloatArray(16)
-        if (!Matrix.invertM(inv, 0, vp, 0)) return null
+    /** Toque na tela -> casa do tabuleiro (ou null). */
+    private fun squareAt(nx: Float, ny: Float): String? {
+        val m = FloatArray(16); val inv = FloatArray(16)
+        Matrix.multiplyMM(m, 0, proj, 0, boardM, 0)
+        if (!Matrix.invertM(inv, 0, m, 0)) return null
         val x = nx * 2f - 1f; val y = 1f - ny * 2f
-        val near = FloatArray(4); val far = FloatArray(4)
-        Matrix.multiplyMV(near, 0, inv, 0, floatArrayOf(x, y, -1f, 1f), 0)
-        Matrix.multiplyMV(far, 0, inv, 0, floatArrayOf(x, y, 1f, 1f), 0)
-        for (i in 0 until 3) { near[i] /= near[3]; far[i] /= far[3] }
-        val u = sizeM / 8f
-        val planeY = pose.ty() + thickness * u
-        val dy = far[1] - near[1]
-        if (kotlin.math.abs(dy) < 1e-6f) return null
-        val t = (planeY - near[1]) / dy
-        if (t < 0f) return null
-        val px = near[0] + (far[0] - near[0]) * t
-        val pz = near[2] + (far[2] - near[2]) * t
-        val dx = px - pose.tx(); val dz = pz - pose.tz()
-        val c = cos(yaw); val s = sin(yaw)
-        val lx = (dx * c - dz * s) / u
-        val lz = (dx * s + dz * c) / u
+        val a = FloatArray(4); val b = FloatArray(4)
+        Matrix.multiplyMV(a, 0, inv, 0, floatArrayOf(x, y, -1f, 1f), 0)
+        Matrix.multiplyMV(b, 0, inv, 0, floatArrayOf(x, y, 1f, 1f), 0)
+        for (i in 0 until 3) { a[i] /= a[3]; b[i] /= b[3] }
+        val dy = b[1] - a[1]
+        if (abs(dy) < 1e-6f) return null
+        val t = -a[1] / dy
+        if (t < 0f || t > 1f) return null
+        val lx = a[0] + (b[0] - a[0]) * t
+        val lz = a[2] + (b[2] - a[2]) * t
         if (lx <= -4f || lx >= 4f || lz <= -4f || lz >= 4f) return null
         val f = floor(lx + 4f).toInt(); val r = floor(4f - lz).toInt()
         if (f !in 0..7 || r !in 0..7) return null

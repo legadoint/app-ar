@@ -1,6 +1,5 @@
 package com.legadoint.xadrezar
 
-import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -260,17 +259,19 @@ precision mediump float;
 uniform vec3 uColor;
 uniform float uLight;
 uniform vec3 uCam;
+uniform vec3 uL;
+uniform vec3 uUp;
 varying vec3 vN;
 varying vec3 vW;
 void main() {
   vec3 n = normalize(vN);
   vec3 V = normalize(uCam - vW);
   if (dot(n, V) < 0.0) n = -n;
-  vec3 L = normalize(vec3(0.35, 1.0, 0.45));
+  vec3 L = normalize(uL);
   float d = max(dot(n, L), 0.0);
   vec3 H = normalize(L + V);
   float sp = pow(max(dot(n, H), 0.0), 40.0) * 0.3;
-  float hemi = 0.55 + 0.45 * n.y;
+  float hemi = 0.55 + 0.45 * dot(n, normalize(uUp));
   vec3 c = uColor * (0.38 * hemi + 0.72 * d) * uLight + vec3(sp) * uLight;
   gl_FragColor = vec4(c, 1.0);
 }
@@ -288,25 +289,28 @@ uniform vec4 uColor;
 void main() { gl_FragColor = uColor; }
 """
 
-/** Imagem da câmera no fundo da tela. */
+/** Imagem da câmera (RGBA) no fundo da tela, cobrindo a tela toda. */
 class Background {
-    val texture: Int
+    private val texture: Int
     private val prog: Program
     private val aPos: Int
     private val aTex: Int
-    private val ndc = floatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
-    val tex: FloatBuffer = floatBuffer(FloatArray(8))
+    private var tw = 0
+    private var th = 0
+    private val ndc = floatBuffer(FloatArray(8))
+    private val tex = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
+    var hasImage = false
+        private set
 
     init {
         val t = IntArray(1)
         GLES20.glGenTextures(1, t, 0)
         texture = t[0]
-        val target = GLES11Ext.GL_TEXTURE_EXTERNAL_OES
-        GLES20.glBindTexture(target, texture)
-        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         prog = Program(
             """
             attribute vec2 aPos;
@@ -315,27 +319,42 @@ class Background {
             void main() { vTex = aTex; gl_Position = vec4(aPos, 0.0, 1.0); }
             """,
             """
-            #extension GL_OES_EGL_image_external : require
             precision mediump float;
-            uniform samplerExternalOES uTex;
+            uniform sampler2D uTex;
             varying vec2 vTex;
-            void main() { gl_FragColor = texture2D(uTex, vTex); }
+            void main() { gl_FragColor = vec4(texture2D(uTex, vTex).rgb, 1.0); }
             """
         )
         aPos = prog.attr("aPos")
         aTex = prog.attr("aTex")
     }
 
-    fun ndcBuffer(): FloatBuffer { ndc.position(0); return ndc }
+    fun upload(buf: java.nio.ByteBuffer, w: Int, h: Int) {
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+        buf.position(0)
+        if (w != tw || h != th) {
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+            tw = w; th = h
+        } else {
+            GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+        }
+        hasImage = true
+    }
 
-    fun draw() {
+    /** sx, sy: tamanho do retângulo da imagem em relação à tela (>= 1 quando corta). */
+    fun draw(sx: Float, sy: Float) {
+        if (!hasImage) return
+        ndc.position(0)
+        ndc.put(floatArrayOf(-sx, -sy, sx, -sy, -sx, sy, sx, sy))
+        ndc.position(0); tex.position(0)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthMask(false)
+        GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glUseProgram(prog.id)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
         GLES20.glUniform1i(prog.uni("uTex"), 0)
-        ndc.position(0); tex.position(0)
         GLES20.glEnableVertexAttribArray(aPos)
         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, ndc)
         GLES20.glEnableVertexAttribArray(aTex)

@@ -1,10 +1,12 @@
 # Xadrez no chão
 
-App Android de xadrez em realidade aumentada. O celular acha o piso com o ARCore, o tabuleiro 3D fica preso no chão, e as peças se movem pela voz em português ("e2 para e4", "cavalo f3", "roque").
+App Android de xadrez em realidade aumentada. O tabuleiro 3D fica preso no chão e as peças se movem pela voz em português ("e2 para e4", "cavalo f3", "roque").
+
+Não usa ARCore, então funciona em celulares sem suporte a ele (como o Galaxy A17). Ao tocar em Colocar aqui, o app guarda os detalhes do piso naquele trecho e segue eles pela câmera (OpenCV), junto com o giroscópio. Funciona melhor em piso com desenho, como taco, ladrilho ou tapete. Em piso liso, o tabuleiro só gira com o celular e acompanha você se andar.
 
 ## Como está dividido
 
-- `android/`: o app instalado. Cuida da câmera, do AR (ARCore), do desenho 3D, do microfone e da voz que fala as jogadas. Muda pouco.
+- `android/`: o app instalado. Cuida da câmera, do rastreamento do piso (OpenCV + giroscópio), do desenho 3D, do microfone e da voz que fala as jogadas. Muda pouco.
 - `web/`: o jogo em si. Regras, entendimento das frases, botões, cores e formato das peças. Toda vez que o app abre, ele confere `web/version.json` aqui no GitHub e baixa os arquivos se a versão for mais nova.
 
 Por isso uma mudança em `web/` chega no celular sem reinstalar: basta aumentar o número em `web/version.json`, e na próxima vez que o app abrir ele baixa a versão nova. Se estiver sem internet, ele usa a última versão baixada, ou a que veio junto do APK.
@@ -28,9 +30,11 @@ O APK é assinado com uma chave de teste fixa (`android/app/debug.keystore`, sen
 1. No celular, abra a página do APK em Releases e baixe `xadrez-no-chao.apk`.
 2. Toque no arquivo baixado. O Android vai pedir para permitir instalar apps desta fonte: toque em **Configurações**, ligue **Permitir desta fonte** e volte.
 3. Toque em **Instalar**.
-4. Abra o app e libere a câmera e o microfone. Se o Android pedir para instalar o **Google Play Services para RA**, instale. Ele é o ARCore.
+4. Abra o app e libere a câmera e o microfone.
+
+Se o arquivo baixar com o final `.bin` (acontece ao baixar pelo app do Claude), renomeie para `.apk` antes de tocar nele.
 
 ## Requisitos
 
-- Android 8 ou mais novo, com suporte ao ARCore.
+- Android 8 ou mais novo, processador de 64 bits (arm64), câmera traseira e giroscópio.
 - Internet na primeira abertura depois de cada atualização.

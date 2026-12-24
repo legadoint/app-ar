@@ -11,8 +11,9 @@ android {
         applicationId = "com.legadoint.xadrezar"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // Chave fixa de teste: assim um APK novo instala por cima do antigo.
@@ -54,7 +55,11 @@ val copyWeb = tasks.register<Copy>("copyWeb") {
 tasks.named("preBuild") { dependsOn(copyWeb) }
 
 dependencies {
-    implementation("com.google.ar:core:1.45.0")
+    implementation("org.opencv:opencv:4.10.0")
+    implementation("androidx.camera:camera-core:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.activity:activity-ktx:1.9.1")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.webkit:webkit:1.11.0")
 }
