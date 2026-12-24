@@ -4,6 +4,10 @@ App Android de xadrez em realidade aumentada. O tabuleiro 3D fica preso no chão
 
 Não usa ARCore, então funciona em celulares sem suporte a ele (como o Galaxy A17). Ao tocar em Colocar aqui, o app guarda os detalhes do piso naquele trecho e segue eles pela câmera (OpenCV), junto com o giroscópio. Funciona melhor em piso com desenho, como taco, ladrilho ou tapete. Em piso liso, o tabuleiro só gira com o celular e acompanha você se andar.
 
+## A folha com códigos
+
+Para o tabuleiro ficar firme no chão, imprima `folha/folha-xadrez-no-chao.pdf` (A4, tamanho real) e deite no chão. O app reconhece os seis códigos e prende o tabuleiro em cima da folha, com as brancas do lado de baixo dela. Quando a folha sai da tela, ele continua seguindo o piso perto dela.
+
 ## Como está dividido
 
 - `android/`: o app instalado. Cuida da câmera, do rastreamento do piso (OpenCV + giroscópio), do desenho 3D, do microfone e da voz que fala as jogadas. Muda pouco.

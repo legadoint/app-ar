@@ -22,6 +22,9 @@ import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.core.TermCriteria
 import org.opencv.imgproc.Imgproc
+import org.opencv.objdetect.ArucoDetector
+import org.opencv.objdetect.DetectorParameters
+import org.opencv.objdetect.Objdetect
 import org.opencv.video.Video
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -48,6 +51,55 @@ class Tracker(private val act: MainActivity) : ImageAnalysis.Analyzer, SensorEve
         const val MAX_DIST = 6.0        // ignora pontos do chão mais longe que isso
         const val MIN_START = 25        // pontos mínimos para seguir o piso
         const val TARGET = 160          // quantos pontos tentar manter
+    }
+
+    /* ---------- folha com códigos (opcional) ---------- */
+    // folha A4 com 6 códigos ArUco 4x4 (ids 0 a 5), 2 colunas x 3 linhas, 8 cm cada, 1,2 cm entre eles.
+    // Mundo = folha: centro no meio dela, x para a direita, y para o topo da folha, z para cima.
+    private val markSize = 0.08
+    private val markGap = 0.012
+    private val aruco: ArucoDetector by lazy {
+        val p = DetectorParameters()
+        p.set_cornerRefinementMethod(Objdetect.CORNER_REFINE_SUBPIX)
+        ArucoDetector(Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50), p)
+    }
+    private var markerWorld = false
+
+    private fun markCorners(i: Int): List<Point3> {
+        val r = i / 2; val c = i % 2
+        val x = (c - 0.5) * (markSize + markGap); val y = (1 - r) * (markSize + markGap); val h = markSize / 2
+        return listOf(Point3(x - h, y + h, 0.0), Point3(x + h, y + h, 0.0), Point3(x + h, y - h, 0.0), Point3(x - h, y - h, 0.0))
+    }
+
+    /** Pose da câmera pela folha: (rotação câmera->mundo, posição) ou null. */
+    private fun markerPose(fx: Double, fy: Double, cx: Double, cy: Double): Pair<DoubleArray, DoubleArray>? {
+        val corners = ArrayList<Mat>(); val ids = Mat()
+        try { aruco.detectMarkers(gray, corners, ids) } catch (e: Exception) { return null }
+        if (ids.empty()) return null
+        val o = ArrayList<Point3>(); val p = ArrayList<Point>()
+        for (k in 0 until ids.rows()) {
+            val id = ids.get(k, 0)[0].toInt()
+            if (id !in 0..5 || k >= corners.size) continue
+            val cm = corners[k]
+            if (cm.cols() < 4) continue
+            o.addAll(markCorners(id))
+            for (j in 0 until 4) { val v = cm.get(0, j); p.add(Point(v[0], v[1])) }
+        }
+        corners.forEach { it.release() }; ids.release()
+        if (o.size < 4) return null
+        val K = Mat(3, 3, CvType.CV_64F); K.put(0, 0, fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0)
+        val rvec = Mat(); val tvec = Mat()
+        val ok = try {
+            Calib3d.solvePnP(MatOfPoint3f(*o.toTypedArray()), MatOfPoint2f(*p.toTypedArray()), K, MatOfDouble(), rvec, tvec, false, Calib3d.SOLVEPNP_IPPE)
+        } catch (e: Exception) { false }
+        if (!ok) return null
+        val rmat = Mat(); Calib3d.Rodrigues(rvec, rmat)
+        val rcw = DoubleArray(9); rmat.get(0, 0, rcw)
+        val tv = DoubleArray(3); tvec.get(0, 0, tv)
+        val rwc = M3.tr(rcw)
+        val c = M3.mv(rwc, tv).map { -it }.toDoubleArray()
+        if (c[2] < 0.05 || c[2] > 5.0) return null
+        return Pair(rwc, c)
     }
 
     /* ---------- giroscópio ---------- */
@@ -165,7 +217,23 @@ class Tracker(private val act: MainActivity) : ImageAnalysis.Analyzer, SensorEve
 
         if (unplaceReq) {
             unplaceReq = false
-            placed = false; mode = "none"; pts2.clear(); pts3.clear(); rOff = M3.eye()
+            placed = false; mode = "none"; pts2.clear(); pts3.clear(); rOff = M3.eye(); markerWorld = false
+        }
+
+        val mp = markerPose(fx, fy, cx, cy)
+        if (!placed && mp != null) {
+            // achou a folha: o tabuleiro vai para cima dela
+            markerWorld = true; placed = true; placeReq = false
+            rOff = M3.mul(mp.first, M3.tr(g)); cPos = mp.second.copyOf(); gyroPrev = g
+            ox = 0.0; oy = 0.0; psi = 0.0
+            pts2.clear(); pts3.clear()
+            addFeatures(mp.first, cPos, sfx, sfy, scx, scy)
+            mode = if (pts2.size >= MIN_START) "visual" else "gyro"
+            lost = 0
+            prev?.release(); prev = small.clone()
+            act.sendState("placed", "marker")
+            publishFull(W, H, fx, fy, cx, cy, mp.first, cPos, false, 0.0, 0.0, 0.0)
+            return
         }
 
         if (!placed) {
@@ -250,9 +318,16 @@ class Tracker(private val act: MainActivity) : ImageAnalysis.Analyzer, SensorEve
                 } else lost++
             } else lost++
         }
+        if (mp != null && markerWorld) {
+            // a folha está na tela: ela manda na posição
+            rOff = M3.slerp(rOff, M3.mul(mp.first, M3.tr(g)), 0.7)
+            for (i in 0 until 3) cPos[i] += (mp.second[i] - cPos[i]) * 0.7
+            quality = "marker"; lost = 0
+            if (mode == "gyro") mode = "visual"
+        }
         val rNow = M3.mul(rOff, g)
         if (mode == "visual") {
-            if (quality == "good" && pts2.size < TARGET * 2 / 3 && frameNo % 3 == 0L) addFeatures(rNow, cPos, sfx, sfy, scx, scy)
+            if ((quality == "good" || quality == "marker") && pts2.size < TARGET * 2 / 3 && frameNo % 3 == 0L) addFeatures(rNow, cPos, sfx, sfy, scx, scy)
             if (lost > 20) {
                 // perdeu o piso: recomeça a partir de onde estava
                 pts2.clear(); pts3.clear()
@@ -265,7 +340,7 @@ class Tracker(private val act: MainActivity) : ImageAnalysis.Analyzer, SensorEve
             addFeatures(rNow, cPos, sfx, sfy, scx, scy)
             if (pts2.size >= MIN_START) { mode = "visual"; lost = 0 }
         }
-        if (mode == "gyro") quality = "gyro"
+        if (mode == "gyro" && quality != "marker") quality = "gyro"
         gyroPrev = g
         prev?.release()
         prev = small.clone()

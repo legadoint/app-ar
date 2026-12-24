@@ -190,6 +190,7 @@ window.onNative = function (ev) {
   if (ev.type === 'tracking') { S.tracking = ev.state; S.placed = ev.state === 'placed'; ui(); }
   else if (ev.type === 'quality') {
     const q = String(ev.q || '');
+    if (q === 'marker' && S.quality !== 'marker' && !S.sawMarker) { S.sawMarker = true; toast('Achei a folha. O tabuleiro fica preso nela, e você pode andar em volta.', 5000); }
     if (q === 'gyro' && S.quality !== 'gyro') toast('Este piso tem poucos detalhes para eu seguir. O tabuleiro gira certo, mas vai junto se você andar. Num piso com desenho, como taco, ladrilho ou tapete, ele fica preso.', 8000);
     S.quality = q; ui();
   }
@@ -244,8 +245,8 @@ function ui() {
   $('bPlace').textContent = S.placed ? 'Mover tabuleiro' : 'Colocar aqui';
   const weak = N && S.placed && (S.quality === 'weak' || S.quality === 'gyro');
   $('hint').hidden = !(placing || weak);
-  if (placing) $('hint').textContent = S.tracking === 'found' ? 'Aponte para o chão, um pouco à frente, e toque em Colocar aqui. Piso com desenho, como taco, ladrilho ou tapete, segura melhor.' : S.tracking === 'nosensor' ? 'Não consegui ler o giroscópio do celular.' : S.tracking === 'nocamera' ? 'A câmera não está disponível.' : 'Aponte o celular para o chão, um pouco à frente.';
-  else if (weak) $('hint').textContent = S.quality === 'gyro' ? 'Piso liso: fique parado e só gire o celular.' : 'Mova o celular mais devagar, mostrando o chão perto do tabuleiro.';
+  if (placing) $('hint').textContent = S.tracking === 'found' ? 'Aponte para a folha com os códigos no chão. Sem a folha, aponte para o chão e toque em Colocar aqui.' : S.tracking === 'nosensor' ? 'Não consegui ler o giroscópio do celular.' : S.tracking === 'nocamera' ? 'A câmera não está disponível.' : 'Aponte o celular para a folha com os códigos, deitada no chão.';
+  else if (weak) $('hint').textContent = S.quality === 'gyro' ? 'Sem a folha na tela: fique parado ou aponte de novo para a folha.' : 'Mova o celular mais devagar e deixe a folha aparecer na tela.';
   $('mic').classList.toggle('on', S.listening);
   $('mic').setAttribute('aria-pressed', S.listening ? 'true' : 'false');
   $('micT').textContent = S.listening ? 'Ouvindo…' : 'Falar jogada';
