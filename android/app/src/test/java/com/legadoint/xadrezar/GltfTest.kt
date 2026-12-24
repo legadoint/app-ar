@@ -22,6 +22,7 @@ class GltfTest {
             println("MODELO $n: prims=${g.prims.size} tris=${g.triangles} verts=${g.vertices} imgs=${g.images.size} anims=${g.animations.map { it.name + ":" + it.duration }} skins=${g.skins.size} parse=${"%.0f".format(ms)}ms")
             println("  caixa parada: x ${b[0]}..${b[3]} y ${b[1]}..${b[4]} z ${b[2]}..${b[5]}")
             finite(g)
+            for (m in g.materials) println("  material: cor=${m.color.toList()} tex=${m.image} metal=${m.metallic} aspereza=${m.roughness} mr=${m.mrImage} normal=${m.normalImage} occ=${m.occImage} emissivo=${m.emissive.toList()} emTex=${m.emissiveImage}")
             for (a in g.animations.indices) {
                 val t1 = System.nanoTime()
                 for (k in 0 until 30) g.pose(a, k / 30f * g.animations[a].duration)

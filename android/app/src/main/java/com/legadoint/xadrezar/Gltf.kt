@@ -17,7 +17,14 @@ class Gltf private constructor(json: JSONObject, private val bin: ByteBuffer?) {
 
     class Unsupported(msg: String) : Exception(msg)
 
-    class Material(val color: FloatArray, val image: Int, val alphaMask: Float, val blend: Boolean)
+    class Material(
+        val color: FloatArray, val image: Int, val alphaMask: Float, val blend: Boolean,
+        val metallic: Float = 1f, val roughness: Float = 1f, val mrImage: Int = -1,
+        val normalImage: Int = -1, val normalScale: Float = 1f,
+        val occImage: Int = -1, val occStrength: Float = 1f,
+        val emissive: FloatArray = floatArrayOf(0f, 0f, 0f), val emissiveImage: Int = -1,
+        val doubleSided: Boolean = false
+    )
 
     class Prim(
         val pos: FloatArray, val nor: FloatArray, val uv: FloatArray?,
@@ -141,24 +148,39 @@ class Gltf private constructor(json: JSONObject, private val bin: ByteBuffer?) {
 
     private fun loadMaterials() {
         val tex = j.optJSONArray("textures")
+        fun img(info: JSONObject?): Int {
+            val ti = info?.optInt("index", -1) ?: -1
+            if (ti < 0 || tex == null || ti >= tex.length()) return -1
+            val t = tex.getJSONObject(ti)
+            var im = t.optInt("source", -1)
+            if (im < 0) {
+                val ext = t.optJSONObject("extensions")
+                if (ext != null) for (k in ext.keys()) { val s = ext.optJSONObject(k)?.optInt("source", -1) ?: -1; if (s >= 0) im = s }
+            }
+            return im
+        }
         val arr = j.optJSONArray("materials") ?: return
         for (i in 0 until arr.length()) {
             val m = arr.getJSONObject(i)
             val pbr = m.optJSONObject("pbrMetallicRoughness")
             val c = floatArrayOf(1f, 1f, 1f, 1f)
             pbr?.optJSONArray("baseColorFactor")?.let { a -> for (k in 0 until min(4, a.length())) c[k] = a.getDouble(k).toFloat() }
-            var img = -1
-            val ti = pbr?.optJSONObject("baseColorTexture")?.optInt("index", -1) ?: -1
-            if (ti >= 0 && tex != null && ti < tex.length()) {
-                val t = tex.getJSONObject(ti)
-                img = t.optInt("source", -1)
-                if (img < 0) {
-                    val ext = t.optJSONObject("extensions")
-                    if (ext != null) for (k in ext.keys()) { val s = ext.getJSONObject(k).optInt("source", -1); if (s >= 0) img = s }
-                }
+            val e = floatArrayOf(0f, 0f, 0f)
+            m.optJSONArray("emissiveFactor")?.let { a -> for (k in 0 until min(3, a.length())) e[k] = a.getDouble(k).toFloat() }
+            m.optJSONObject("extensions")?.optJSONObject("KHR_materials_emissive_strength")?.let { x ->
+                val st = x.optDouble("emissiveStrength", 1.0).toFloat(); for (k in 0 until 3) e[k] *= st
             }
+            val nt = m.optJSONObject("normalTexture"); val ot = m.optJSONObject("occlusionTexture")
             val mode = m.optString("alphaMode", "OPAQUE")
-            materials.add(Material(c, img, if (mode == "MASK") m.optDouble("alphaCutoff", 0.5).toFloat() else -1f, mode == "BLEND"))
+            materials.add(Material(
+                c, img(pbr?.optJSONObject("baseColorTexture")),
+                if (mode == "MASK") m.optDouble("alphaCutoff", 0.5).toFloat() else -1f, mode == "BLEND",
+                (pbr?.optDouble("metallicFactor", 1.0) ?: 1.0).toFloat(), (pbr?.optDouble("roughnessFactor", 1.0) ?: 1.0).toFloat(),
+                img(pbr?.optJSONObject("metallicRoughnessTexture")),
+                img(nt), (nt?.optDouble("scale", 1.0) ?: 1.0).toFloat(),
+                img(ot), (ot?.optDouble("strength", 1.0) ?: 1.0).toFloat(),
+                e, img(m.optJSONObject("emissiveTexture")), m.optBoolean("doubleSided", false)
+            ))
         }
     }
 

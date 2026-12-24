@@ -15,6 +15,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Desenha a imagem da câmera e, por cima, o tabuleiro no lugar que o Tracker calculou. */
 class BoardRenderer(private val act: MainActivity, private val tracker: Tracker) : GLSurfaceView.Renderer {
@@ -25,6 +26,9 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
     @Volatile var mode = "chess"            // "chess" | "model"
     @Volatile var modelSize = 0.4f          // maior medida do modelo, em metros
     private lateinit var texProg: Program
+    private lateinit var depthProg: Program
+    private lateinit var floorProg: Program
+    private var shadow: ShadowMap? = null
     private var modelView: ModelView? = null
     private var modelData: Gltf? = null
     private var modelName = ""
@@ -175,7 +179,10 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
         bg = Background()
         lit = Program(LIT_VS, LIT_FS)
         flat = Program(FLAT_VS, FLAT_FS)
-        texProg = Program(TEX_VS, TEX_FS)
+        texProg = Program(PBR_VS, PBR_FS)
+        depthProg = Program(DEPTH_VS, DEPTH_FS)
+        floorProg = Program(FLOOR_VS, FLOOR_FS)
+        shadow = try { ShadowMap().takeIf { it.ok } } catch (e: Throwable) { null }
         modelView = null
         modelData?.let { d -> if (pendingModel == null) pendingModel = Pair(d, modelName) }
         cube = MeshBuilder().box(1f, 1f, 1f, floatArrayOf(0f, 0f, 0f)).build()
@@ -316,27 +323,60 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
     private fun drawModel() {
         val mv = modelView ?: return
         mv.update()
-        // tabuleiro em metros (sem escala), para a sombra e a luz
+        // espaço do "chão do modelo": metros, y para cima, origem no ponto do chão
         val c = cos(psi).toFloat(); val sn = sin(psi).toFloat()
         java.util.Arrays.fill(world, 0f)
         world[0] = c; world[1] = sn; world[6] = 1f; world[8] = sn; world[9] = -c
         world[12] = ox.toFloat(); world[13] = oy.toFloat(); world[15] = 1f
         Matrix.multiplyMM(boardM, 0, view, 0, world, 0)
-        Matrix.multiplyMV(lDir, 0, boardM, 0, floatArrayOf(.35f, 1f, .45f, 0f), 0)
+        val ld = floatArrayOf(.35f, 1f, .45f)
+        val ll = sqrt(ld[0] * ld[0] + ld[1] * ld[1] + ld[2] * ld[2]); for (i in 0 until 3) ld[i] /= ll
+        Matrix.multiplyMV(lDir, 0, boardM, 0, floatArrayOf(ld[0], ld[1], ld[2], 0f), 0)
         Matrix.multiplyMV(up, 0, boardM, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
         val b = mv.g.bounds
         val sm = modelSize / mv.span
-        val r = max(b[3] - b[0], b[5] - b[2]) * sm * .55f
+        // modelo -> chão do modelo
+        val mb = FloatArray(16)
+        Matrix.setIdentityM(mb, 0)
+        Matrix.scaleM(mb, 0, sm, sm, sm)
+        Matrix.translateM(mb, 0, -(b[0] + b[3]) / 2f, -b[1], -(b[2] + b[5]) / 2f)
+        val hx = (b[3] - b[0]) * sm / 2; val hy = (b[4] - b[1]) * sm / 2; val hz = (b[5] - b[2]) * sm / 2
+        val rad = sqrt(hx * hx + hy * hy + hz * hz)
+        val ext = rad * 1.9f
+        // luz: olha o centro do modelo vindo da direção da luz
+        val lv = FloatArray(16); val lp = FloatArray(16); val lvp = FloatArray(16)
+        Matrix.setLookAtM(lv, 0, ld[0] * rad * 3, hy + ld[1] * rad * 3, ld[2] * rad * 3, 0f, hy, 0f, 0f, 0f, 1f)
+        Matrix.orthoM(lp, 0, -ext, ext, -ext, ext, rad * .5f, rad * 6f)
+        Matrix.multiplyMM(lvp, 0, lp, 0, lv, 0)
+        val lvpm = FloatArray(16); Matrix.multiplyMM(lvpm, 0, lvp, 0, mb, 0)
+        val sh = shadow
+        if (sh != null) {
+            sh.begin()
+            mv.drawDepth(depthProg, lvpm)
+            sh.end(vw, vh)
+        }
+        // sombra no chão
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDepthMask(false)
-        drawFlat(disc, local(0f, .002f, 0f, r * 1.25f, 1f, r * 1.25f), 0f, 0f, 0f, .12f)
-        drawFlat(disc, local(0f, .003f, 0f, r * .8f, 1f, r * .8f), 0f, 0f, 0f, .18f)
+        val fr = max(hx, hz) * 2.6f + .05f
+        val fm = FloatArray(16); Matrix.setIdentityM(fm, 0); Matrix.translateM(fm, 0, 0f, .002f, 0f); Matrix.scaleM(fm, 0, fr * 2, 1f, fr * 2)
+        val mvpB = FloatArray(16); Matrix.multiplyMM(mvpB, 0, proj, 0, boardM, 0)
+        GLES20.glUseProgram(floorProg.id)
+        GLES20.glUniformMatrix4fv(floorProg.uni("uMVPb"), 1, false, mvpB, 0)
+        GLES20.glUniformMatrix4fv(floorProg.uni("uLVP"), 1, false, lvp, 0)
+        GLES20.glUniformMatrix4fv(floorProg.uni("uModel"), 1, false, fm, 0)
+        GLES20.glUniform1f(floorProg.uni("uBlob"), max(hx, hz) / fr)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sh?.tex ?: 0)
+        GLES20.glUniform1i(floorProg.uni("tShadow"), 5)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        quad?.draw(floorProg.attr("aPos"), -1)
         GLES20.glDepthMask(true)
-        val m = FloatArray(16)
-        Matrix.setIdentityM(tmp, 0)
-        Matrix.scaleM(tmp, 0, sm, sm, sm)
-        Matrix.translateM(tmp, 0, -(b[0] + b[3]) / 2f, -b[1], -(b[2] + b[5]) / 2f)
-        Matrix.multiplyMM(m, 0, boardM, 0, tmp, 0)
-        mv.draw(texProg, proj, m, lDir, up)
+        // modelo
+        val mvM = FloatArray(16); Matrix.multiplyMM(mvM, 0, boardM, 0, mb, 0)
+        val mvp = FloatArray(16); Matrix.multiplyMM(mvp, 0, proj, 0, mvM, 0)
+        mv.draw(texProg, mvM, mvp, lvpm, lDir, up, sh?.tex ?: 0)
     }
 
     /** Monta boardM: casas do tabuleiro (1 = uma casa, y = 0 no topo) -> câmera OpenGL. */
