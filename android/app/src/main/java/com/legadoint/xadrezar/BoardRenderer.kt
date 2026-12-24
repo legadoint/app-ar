@@ -179,10 +179,16 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
         bg = Background()
         lit = Program(LIT_VS, LIT_FS)
         flat = Program(FLAT_VS, FLAT_FS)
-        texProg = Program(PBR_VS, PBR_FS)
-        depthProg = Program(DEPTH_VS, DEPTH_FS)
-        floorProg = Program(FLOOR_VS, FLOOR_FS)
-        shadow = try { ShadowMap().takeIf { it.ok } } catch (e: Throwable) { null }
+        // se a placa não aceitar o sombreado completo, usa um mais simples em vez de fechar o app
+        texProg = try { Program(PBR_VS, PBR_FS) } catch (e: Throwable) {
+            act.sendMessage("Usando a luz simples neste celular.")
+            Program(SIMPLE_VS, SIMPLE_FS)
+        }
+        val dp = try { Program(DEPTH_VS, DEPTH_FS) } catch (e: Throwable) { null }
+        val fp = try { Program(FLOOR_VS, FLOOR_FS) } catch (e: Throwable) { null }
+        depthProg = dp ?: flat
+        floorProg = fp ?: flat
+        shadow = if (dp != null && fp != null) try { ShadowMap().takeIf { it.ok } } catch (e: Throwable) { null } else null
         modelView = null
         modelData?.let { d -> if (pendingModel == null) pendingModel = Pair(d, modelName) }
         cube = MeshBuilder().box(1f, 1f, 1f, floatArrayOf(0f, 0f, 0f)).build()
@@ -350,12 +356,13 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
         Matrix.multiplyMM(lvp, 0, lp, 0, lv, 0)
         val lvpm = FloatArray(16); Matrix.multiplyMM(lvpm, 0, lvp, 0, mb, 0)
         val sh = shadow
-        if (sh != null) {
+        if (sh != null && floorProg !== flat) {
             sh.begin()
             mv.drawDepth(depthProg, lvpm)
             sh.end(vw, vh)
         }
         // sombra no chão
+        if (sh != null) {
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glDepthMask(false)
@@ -373,6 +380,11 @@ class BoardRenderer(private val act: MainActivity, private val tracker: Tracker)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         quad?.draw(floorProg.attr("aPos"), -1)
         GLES20.glDepthMask(true)
+        } else {
+            GLES20.glDepthMask(false)
+            drawFlat(disc, local(0f, .002f, 0f, max(hx, hz) * 1.3f, 1f, max(hx, hz) * 1.3f), 0f, 0f, 0f, .2f)
+            GLES20.glDepthMask(true)
+        }
         // modelo
         val mvM = FloatArray(16); Matrix.multiplyMM(mvM, 0, boardM, 0, mb, 0)
         val mvp = FloatArray(16); Matrix.multiplyMM(mvp, 0, proj, 0, mvM, 0)

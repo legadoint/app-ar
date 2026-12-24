@@ -122,6 +122,39 @@ void main() {
 }
 """
 
+/** Luz simples, caso a placa não aceite a completa. Usa os mesmos nomes de uniforms. */
+const val SIMPLE_VS = """
+uniform mat4 uMVP;
+uniform mat4 uMV;
+attribute vec3 aPos;
+attribute vec3 aNor;
+attribute vec2 aUv;
+varying vec3 vN;
+varying vec2 vUv;
+void main() { vN = mat3(uMV[0].xyz, uMV[1].xyz, uMV[2].xyz) * aNor; vUv = aUv; gl_Position = uMVP * vec4(aPos, 1.0); }
+"""
+
+const val SIMPLE_FS = """
+precision mediump float;
+uniform vec4 uBase;
+uniform vec4 uHas;
+uniform float uCut;
+uniform sampler2D tBase;
+uniform vec3 uL;
+uniform vec3 uUp;
+varying vec3 vN;
+varying vec2 vUv;
+void main() {
+  vec4 b = uBase;
+  if (uHas.x > 0.5) b *= texture2D(tBase, vUv);
+  if (uCut >= 0.0 && b.a < uCut) discard;
+  vec3 n = normalize(vN);
+  float d = abs(dot(n, normalize(uL)));
+  float h = 0.55 + 0.45 * dot(n, normalize(uUp));
+  gl_FragColor = vec4(b.rgb * (0.45 * h + 0.65 * d), uCut >= 0.0 ? 1.0 : b.a);
+}
+"""
+
 const val DEPTH_VS = """#version 300 es
 uniform mat4 uLVPM;
 in vec3 aPos;
