@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "files": ["index.html", "game.js", "cmd.js", "chess.js", "models.js"]
+}
